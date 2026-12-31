@@ -84,10 +84,10 @@ The normal behaviour is to overwrite everything, if you DON'T want to overwrite:
 (write-ufo f "/path/to/your.ufo" #:overwrite #f)
 ```
 
-By default the font is written in the UFO2 format (and it loses layers, guidelines, etc.), if you want to save it as UFO3 you can use the `#:format` keyword.
+By default the font is written in the UFO3 format, if you want to save it as UFO2 (and it loses layers, guidelines, data, images, etc.) you can use the `#:format` keyword.
 
 ```
-(write-ufo f "/path/to/your.ufo" #:format 3)
+(write-ufo f "/path/to/your.ufo" #:format 2)
 ```
 
 ### Navigating the font
