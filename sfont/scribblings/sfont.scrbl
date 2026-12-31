@@ -216,13 +216,13 @@ Names of foreground and background layers.}
 
 Read the UFO file and produce a @racket[font].}
 
-@defproc[(write-ufo (f font?) (file path-string?) (#:overwrite overwrite boolean? #t) (#:format format (list/c 2 3) 2))
+@defproc[(write-ufo (f font?) (file path-string?) (#:overwrite overwrite boolean? #t) (#:format format (list/c 2 3) 3))
          void?]{
 
 Write the @racket[font] to @racket[file], if @racket[#:overwrite] is @racket[#f]
 and the file already exists, an error is raised.
 The optional keyword argument @racket[#:format] is used to save in a specific
-UFO format (default is @racket[2]).}
+UFO format (default is @racket[3]).}
 
 @subsubsection{Inspecting glyphs and layers}
 

@@ -608,7 +608,7 @@
 
 ; Font String [Boolean] (String -> ...) (String -> ...) -> side effects
 ; write the UFO to the given path
-(define (write-ufo f path #:format [format 2] #:overwrite [overwrite #t])
+(define (write-ufo f path #:format [format 3] #:overwrite [overwrite #t])
   (unless (and (filename-extension path) 
                (string=? (bytes->string/utf-8 (filename-extension path))
                          "ufo"))

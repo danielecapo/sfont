@@ -169,6 +169,15 @@ END
   (write-ufo rel (in-dir "rel.ufo") #:format 3)
   (check-equal? (file->bytes (build-path dir "rel.ufo" "images" "i.png")) all-bytes))
 
+(test-case "the default format is UFO 3, saving over the original keeps data and images"
+  (define same (in-dir "same.ufo"))
+  (make-source same)
+  (write-ufo (read-ufo same) same)
+  (check-equal? (file->bytes (build-path same "data" "com.app" "sub" "all.bin")) 
+                (bytes-append all-bytes all-bytes))
+  (check-equal? (file->bytes (build-path same "images" "i.png")) all-bytes)
+  (check-equal? (font-glyphs (read-ufo same)) (font-glyphs f)))
+
 (test-case "a missing data directory is an error, and nothing is deleted"
   (define moved (in-dir "moved.ufo"))
   (make-source moved)
