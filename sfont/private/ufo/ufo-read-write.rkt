@@ -10,9 +10,7 @@
          racket/path
          racket/format
          racket/contract/base
-         xml
          xml/path
-         xml/plist
          "plists.rkt"
          "ufo-def.rkt"
          "names.rkt"
@@ -24,7 +22,9 @@
   [write-ufo (->* (font? path-string?) 
                  (#:format (one-of/c 2 3)
                   #:overwrite boolean?)
-                 void?)]))
+                 void?)])
+ ; the value of a date in a lib
+ (struct-out plist-date))
 
 
 (struct glif (format name advance unicodes 
@@ -83,9 +83,17 @@
                                          build-component
                                          args)))
                anchors
-               elts)])]))
+               elts)]
+         [_ (skip-element e)
+            (aux contours components anchors elts)])]))
          
   (aux null null null os))
+
+; AI-WRITTEN CODE
+; Xexpr -> side effects
+; log a warning for an element that is ignored
+(define (skip-element e)
+  (log-warning (~a "glif: ignored element " (if (pair? e) (car e) e))))
 
 ; Xexpr [Symbol or False] -> Glif
 ; produce a Glyph from a xexpr representation, if name is not false ovveride the glyph name
@@ -113,13 +121,13 @@
                restelts)]
          [(list 'guideline args)
           (aux (struct-copy glif acc 
-                            [guidelines (cons (apply-with-kws build-guideline args)
-                                              (glif-guidelines acc))])
+                            [guidelines (append (glif-guidelines acc)
+                                                (list (apply-with-kws build-guideline args)))])
                restelts)]
          [(list 'anchor args)
           (aux (struct-copy glif acc 
-                            [anchors (cons (apply-with-kws build-anchor args)
-                                              (glif-anchors acc))])
+                            [anchors (append (glif-anchors acc)
+                                             (list (apply-with-kws build-anchor args)))])
                restelts)]
          [(list-rest 'outline null outlines)
           (let-values ([(contours components anchors) (parse-outlines outlines)])
@@ -133,7 +141,8 @@
                             [lib (xexpr->dict d)])
                restelts)]
          
-         [_ acc])]))
+         [_ (skip-element elt)
+            (aux acc restelts)])]))
   (aux (glif (string->number (se-path* '(glyph #:format) x))
               (if name name (string->symbol (se-path* '(glyph #:name) x)))
               (build-advance) null #f #f null null null null (make-immutable-hash))
@@ -168,14 +177,14 @@
                          ,@(aux image)
                          ,@(map (lambda (guideline) (aux guideline)) guidelines)
                          ,@(map (lambda (anchor) (aux anchor)) anchors)
-                         (outline ,@(map (lambda (contour) (aux contour)) contours)
+                         (outline () ,@(map (lambda (contour) (aux contour)) contours)
                                   ,@(map (lambda (component) (aux component)) components))
                          ,@(not-default lib (make-immutable-hash) `(lib () ,(dict->xexpr lib)))
                          )]
                 [(advance width height)
                  `(advance (,@(list `(width ,(number->ufostring width)))
-                            ,@(not-default height 0 `(width ,(number->ufostring height)))))]
-                [(image filename (trans-mat xs xys yxs ys xo yo) color)
+                            ,@(not-default height 0 `(height ,(number->ufostring height)))))]
+                [(image filename (trans-mat xs yxs xys ys xo yo) color)
                  `((image ((fileName ,filename)
                            ,@(not-default xs 1 `(xScale ,(number->ufostring xs)))
                            ,@(not-default xys 0 `(xyScale ,(number->ufostring xys)))
@@ -195,7 +204,7 @@
                 [(anchor (vec x y) name color identifier)
                  `(anchor (,@(not-default x #f `(x ,(number->ufostring x)))
                            ,@(not-default y #f `(y ,(number->ufostring y)))
-                           ,@(not-default name #f `(name ,name))
+                           ,@(not-default name "" `(name ,name))
                            ,@(not-default color #f `(color ,(color->string color)))
                            ,@(not-default identifier #f `(identifier ,(symbol->string identifier)))))]
                 [(contour id points)
@@ -209,7 +218,7 @@
                           ,@(not-default name #f `(name ,name))
                           ,@(not-default id #f `(identifier ,(symbol->string id)))))]
                 
-                [(component base (trans-mat xs xys yxs ys xo yo) id)
+                [(component base (trans-mat xs yxs xys ys xo yo) id)
                  `(component ((base ,(symbol->string base))
                               ,@(not-default xs 1 `(xScale ,(number->ufostring xs)))
                               ,@(not-default xys 0 `(xyScale ,(number->ufostring xys)))
@@ -229,32 +238,14 @@
 ; produce a Glyph read from path, if name is not false ovveride the glyph name
 (define (read-glif-file path [name #f])
   (xexpr->glif
-   (xml->xexpr 
-   ((eliminate-whitespace 
-     '(glyph advance unicode image guideline anchor 
-             outline contour point component lib dict array)
-     identity)
-   (document-element
-    (call-with-input-file path read-xml))))
+   (read-xexpr path '(glyph advance unicode image guideline anchor 
+                      outline contour point component lib dict array))
    name))
 
 ; Glyph String -> side effects
 ; write the glyph to path
 (define (write-glif-file g path)
-  (call-with-output-file
-      path
-    (lambda (o)
-      (parameterize ([empty-tag-shorthand 'always])
-                   (display-xml 
-                    (document
-                     (prolog (list (p-i (location 1 0 1) 
-                                        (location 1 38 39) 
-                                        'xml "version=\"1.0\" encoding=\"UTF-8\""))
-                             #f '())
-                     (xexpr->xml (glif->xexpr g))
-                     '())
-                    o)))
-    #:exists 'replace))
+  (write-xexpr (glif->xexpr g) path))
 
 ; Glif Symbol -> Layer 
 (define (glif->layer g n)
@@ -270,16 +261,42 @@
      (glyph name advance unicodes note image 
             (list (layer foreground null null null null)) lib)]))
 
+; AI-WRITTEN CODE
+; In a UFO every layer has its own glif, with its own lib, for the same glyph.
+; The lib of the foreground is the glyph's lib, the others are kept inside it
+; in a dict (layer name -> lib) with this key. The key is never written in the glif files. 
+(define layer-libs-key 'com.danielecapo.sfont.layerLibs)
+
+; Glyph Symbol HashTable -> Glyph
+; store the lib of a layer that isn't the foreground
+(define (set-layer-lib g l lib)
+  (if (or (eq? l foreground) (hash-empty? lib))
+      g
+      (struct-copy glyph g
+                   [lib (hash-update (glyph-lib g) layer-libs-key
+                                     (lambda (libs) (hash-set libs l lib))
+                                     (hash))])))
+
+; Glyph Symbol -> HashTable
+; produce the lib that has to be written in the glif of the layer
+(define (get-layer-lib g l)
+  (if (eq? l foreground)
+      (hash-remove (glyph-lib g) layer-libs-key)
+      (hash-ref (hash-ref (glyph-lib g) layer-libs-key (hash)) l (hash))))
+
 ; (listof Glyph) (listof (Cons Symbol (HashTable Symbol Glif)))
 (define (add-layers-to-glyphs glyphs layer-glifs)
   (map (lambda (g)
          (foldl (lambda (l ga)
                   (let ([glifl (hash-ref (cdr l) (glyph-name g) #f)])
                     (if glifl
-                        (struct-copy glyph ga
-                                     [layers (hash-set (glyph-layers ga) 
-                                                       (car l) 
-                                                       (glif->layer glifl (car l)))])
+                        (set-layer-lib
+                         (struct-copy glyph ga
+                                      [layers (hash-set (glyph-layers ga) 
+                                                        (car l) 
+                                                        (glif->layer glifl (car l)))])
+                         (car l)
+                         (glif-lib glifl))
                         ga)))
                 g
                 layer-glifs))
@@ -296,11 +313,11 @@
                   (list null null null null))])
   (match g
     [(glyph name advance unicodes 
-            note image _ lib)
+            note image _ _)
      (glif format name advance unicodes note image
            (first elts) (second elts)
            (third elts) (fourth elts)
-           lib)])))
+           (get-layer-lib g l))])))
                         
 ;
 
@@ -309,11 +326,14 @@
 (define (reader path [proc-data identity] [proc-images identity])
   (define (make-ufo-path file)
     (build-path path file))
+  ; a missing file is not a problem, but a file that can't be read is an error: 
+  ; if it is ignored its content is lost when the font is saved
   (define (read-from-plist path)
-    (with-handlers ([exn:fail? (lambda (e) #f)])
-      (if (file-exists? path)
-          (read-dict path)
-          #f)))
+    (if (file-exists? path)
+        (with-handlers ([exn:fail? (lambda (e) 
+                                     (error (~a "Can't read " path ": " (exn-message e))))])
+          (read-dict path))
+        #f))
   (define (read-from-text-file path)
     (if (file-exists? path)
          (call-with-input-file path port->string)
@@ -357,7 +377,8 @@
          layers))
   (define (read-glifs glifsdir)
     (let* ([glifspath (make-ufo-path glifsdir)]
-           [contents (read-from-plist (build-path glifspath "contents.plist"))])
+           [contents (or (read-from-plist (build-path glifspath "contents.plist"))
+                         (error (~a "Missing contents.plist in " glifspath)))])
       (make-hash (map (lambda (g) (cons (glif-name g) g))
                       (hash-map contents
                                 (lambda (k v) (read-glif-file (build-path glifspath v) k)))))))
@@ -386,7 +407,8 @@
         #f))
   (let ([s (list 
             (cons 'meta (lambda () (read-from-plist (make-ufo-path "metainfo.plist"))))
-            (cons 'info (lambda () (read-from-plist (make-ufo-path "fontinfo.plist"))))
+            (cons 'info (lambda () (or (read-from-plist (make-ufo-path "fontinfo.plist"))
+                                           (make-immutable-hash))))
             (cons 'groups read-groups) 
             (cons 'kerning (lambda () (let ([k (read-from-plist (make-ufo-path "kerning.plist"))])
                                         (if k k (make-immutable-hash)))))
@@ -404,10 +426,13 @@
 ; produce a font read from ufo file in path
 (define (read-ufo path )
   (if (directory-exists? path)
-      (let* ([reader (reader path identity identity)]
-             [meta ((reader 'meta))]
+      ; the complete path is used because the paths of data and images are stored in the font,
+      ; and they have to be valid even if the current directory changes
+      (let* ([reader (reader (path->complete-path path) identity identity)]
+             [meta (or ((reader 'meta))
+                       (error (~a "Missing metainfo.plist in " path)))]
              [format (dict-ref meta 'formatVersion)]
-             [creator (dict-ref meta 'creator)])
+             [creator (dict-ref meta 'creator #f)])
         (cond [(= format 2) (kern-groups2->3  (read-ufo2 creator reader))]
               [(= format 3) (read-ufo3 creator reader)]
               [#t (error "I can only read ufo 2 and ufo 3 fonts")]))
@@ -459,18 +484,17 @@
   (define (write-kerning k path)
     (when (and k (> (dict-count k) 0))
       (let* ([k-list (sorted-kerning-list k)]
-             [k-plist 
-              (cons 'dict
-                    (for/list ([el k-list])
-                      `(assoc-pair ,(symbol->string (car el))
-                                   ,(cons 'dict
-                                          (for/list ([el2 (cdr el)])
-                                            `(assoc-pair ,(symbol->string (car el2))
-                                                         ,(dict->plist (cdr el2))))))))])
-        (call-with-output-file path
-          (lambda (out) 
-            (write-plist k-plist out))
-          #:exists 'replace))))
+             [k-xexpr 
+              (list* 'dict null
+                     (append*
+                      (for/list ([el k-list])
+                        (list `(key () ,(symbol->string (car el)))
+                              (list* 'dict null
+                                     (append*
+                                      (for/list ([el2 (cdr el)])
+                                        (list `(key () ,(symbol->string (car el2)))
+                                              (dict->xexpr (cdr el2))))))))))])
+        (write-plist-xexpr k-xexpr path))))
                                               
   (define (write-directory dir path [proc #f])
     (if dir
@@ -594,6 +618,10 @@
     (if (and (directory-exists? path) (not overwrite))
         (error "The file already exists, use #:overwrite to force writing")
         (begin
+          ; check this before anything is deleted
+          (when (= format 3)
+            (check-directory (font-data f) "data")
+            (check-directory (font-images f) "images"))
           (if (directory-exists? path)
               (clean-ufo-dir path)
               (make-directory path))
@@ -606,6 +634,15 @@
           (cond [(= format 2) (write-ufo2 writer)]
                 [(= format 3) (write-ufo3 writer)]
                 [#t (error "I can only write Ufo 2 and Ufo 3 files")])))))
+
+; AI-WRITTEN CODE
+; Data and images are not loaded in memory, the font has only the path of the directories, 
+; that are copied when the font is written.
+; (PathString or False) String -> side effects
+; raise an error if the directory that should be copied doesn't exist 
+(define (check-directory dir name)
+  (when (and dir (not (and (path-string? dir) (directory-exists? dir))))
+    (error (~a "Can't write the font, its " name " directory doesn't exist: " dir))))
 
 ; PathString -> Void
 ; Delete ufo files from ufo dir
@@ -718,22 +755,29 @@
 (define (build-advance #:width [width 0] #:height [height 0])
   (advance (ensure-number width) (ensure-number height)))
 
+; UFO:       x' = xScale * x + yxScale * y + xOffset
+; trans-mat: x' = x-field * x + xy-field * y + x-offset
+; so yxScale goes in the xy field of trans-mat, and xyScale in the yx field
 (define (build-image #:fileName filename #:xScale [x-scale 1] #:xyScale [xy-scale 0] 
                         #:yxScale [yx-scale 0] #:yScale [y-scale 1] #:xOffset [x-offset 0]
                         #:yOffset [y-offset 0] #:color [color #f])
-  (image filename (trans-mat (ensure-number x-scale) (ensure-number xy-scale) 
-                             (ensure-number yx-scale) (ensure-number y-scale) 
+  (image filename (trans-mat (ensure-number x-scale) (ensure-number yx-scale) 
+                             (ensure-number xy-scale) (ensure-number y-scale) 
                              (ensure-number x-offset) (ensure-number y-offset))
          (ensure-color color)))
 
 
-(define (build-guideline #:x x #:y y  #:angle angle 
+; In UFO3 a guideline with only x is vertical and one with only y is horizontal
+(define (build-guideline #:x [x #f] #:y [y #f]  #:angle [angle #f]
                             #:name [name #f] #:color [color #f] 
                             #:identifier [identifier #f])
-  (guideline (vec (ensure-number x) (ensure-number y)) (ensure-number angle) name 
+  (guideline (vec (ensure-number (or x 0)) (ensure-number (or y 0))) 
+             (ensure-number (or angle (if (and x (not y)) 90 0)))
+             name 
              (ensure-color color) (ensure-symbol identifier)))
 
-(define (build-anchor #:x x #:y y #:name name
+; The name is optional in UFO3, it is represented by an empty string
+(define (build-anchor #:x x #:y y #:name [name ""]
                      #:color [color #f] #:identifier [identifier #f])
   (anchor (vec (ensure-number x) (ensure-number y)) name (ensure-color color) (ensure-symbol identifier)))
 
@@ -744,8 +788,8 @@
                         #:yxScale [yx-scale 0] #:yScale [y-scale 1] #:xOffset [x-offset 0]
                         #:yOffset [y-offset 0] #:identifier [identifier #f])
   (component (ensure-symbol base) 
-             (trans-mat (ensure-number x-scale) (ensure-number xy-scale) 
-                        (ensure-number yx-scale) (ensure-number y-scale) 
+             (trans-mat (ensure-number x-scale) (ensure-number yx-scale) 
+                        (ensure-number xy-scale) (ensure-number y-scale) 
                         (ensure-number x-offset) (ensure-number y-offset))
              (ensure-symbol identifier)))
 
