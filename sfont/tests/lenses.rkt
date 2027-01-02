@@ -124,6 +124,13 @@
   (check-equal? (glyph-unicodes (get-glyph (lens-set (glyph-lens 'c) f a) 'c)) '(99))
   (check-equal? (layer-name (get-layer (lens-set (layer-lens background) a ly) background)) background))
 
+(test-case "unicodes in the navigator"
+  (define (unicodes f) (glyph-unicodes (get-glyph f 'a)))
+  (check-equal? (unicodes (fset (f [glyph 'a] advance width) 5)) '(57344))
+  (check-equal? (unicodes (fset (f [glyph 'a] unicodes) '(1 2))) '(1 2))
+  ; a glyph in the place of another
+  (check-equal? (unicodes (fset (f [glyph 'a]) (get-glyph f 'b))) '(97)))
+
 (test-case "kerning"
   (define k (lens-chain font-kerning-lens (dict-ref-lens 'a) (dict-ref-lens 'b)))
   (check-equal? (kerning-value (lens-update k f (lambda (v) (* v 2))) 'a 'b) -40))
