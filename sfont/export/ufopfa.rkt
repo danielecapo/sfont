@@ -83,8 +83,10 @@
     (cons (advance-width (glyph-advance g))
           (advance-height (glyph-advance g)))
     (filter (lambda (b) (closed? b)) 
-            (map-contours 
-             (compose contour->bezier contour-round) g)))))
+            (map path->cubic-bezier
+                 (filter path?
+                         (map-contours 
+                          (compose contour->bezier contour-round) g)))))))
 
 ; Font -> Type1
 (define (ufo->type1 f [fbbox #f])

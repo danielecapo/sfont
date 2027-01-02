@@ -387,14 +387,14 @@ if used with a @racket[glyph] to the @racket[foreground] layer of the glyph.}
 
 Like @racket[map] and @racket[for-each], but apply the procedure to every @racket[point] in a @racket[contour].}
 
-@defproc[(contour->bezier [c contour?]) bezier/c]{
+@defproc[(contour->bezier [c contour?]) (or/c path? #f)]{
 
-Produces a cubic @racket[bezier/c] from a @racket[contour]. Line segments are transformed in cubic bezier segments
-where the first control point is equal to the start point and the second control point is equal to the end point.}
+Produces a @racket[path] of the bezier library from a @racket[contour]. Lines, quadratic and cubic curves keep their type.
+The result is @racket[#f] if the contour has less than two points.}
 
-@defproc[(bezier->contour [b bezier/c]) contour?]{
+@defproc[(bezier->contour [b path?]) contour?]{
 
-Produces a @racket[contour] from a @racket[bezier/c].}
+Produces a @racket[contour] from a @racket[path] of the bezier library.}
 
 @defproc[(component->outlines [c component?] [g glyph?]) (listof contour?)]{
 

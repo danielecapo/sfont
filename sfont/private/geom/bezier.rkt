@@ -10,8 +10,9 @@
          (only-in gls
                   method
                   add-method)
-         "vec.rkt"
-         "bounding-box.rkt"
+         bezier/vec
+         bezier/bounding-box
+         (prefix-in b: bezier)
          "../../utilities.rkt")
 
 (provide  
@@ -53,6 +54,7 @@
   [bezier-union (-> closed-bezier/c closed-bezier/c (listof closed-bezier/c))]
   [bezier-intersection (-> closed-bezier/c closed-bezier/c (listof closed-bezier/c))]
   [split-at-point (-> segment/c vec? (values segment/c segment/c))]
+  [path->cubic-bezier (-> b:path? cubic-bezier/c)]
   [bezier->path (-> cubic-bezier/c (is-a?/c dc-path%) (is-a?/c dc-path%))]
   [print-beziers (->* () () #:rest (listof cubic-bezier/c) void?)]
   [beziers->pict (->* () () #:rest (listof cubic-bezier/c) pict:pict?)]))
@@ -848,6 +850,19 @@
     (cons (car sorted-intersections)
           (last sorted-intersections))))
 
+
+; AI-WRITTEN CODE
+; Path -> CubicBezier
+; Transform a path of the bezier library in a list of vec.
+; The control points of a line are placed on its endpoints
+(define (path->cubic-bezier p)
+  (define (cubic-points s)
+    (cond [(b:line-segment? s) 
+           (list (b:line-segment-p0 s) (b:line-segment-p0 s) (b:line-segment-p1 s) (b:line-segment-p1 s))]
+          [(b:quadratic-segment? s)
+           (b:bezier-segment->list (b:quadratic->cubic-bezier-segment s))]
+          [else (b:bezier-segment->list s)]))
+  (apply join-beziers (map cubic-points (b:path-segments p))))
 
 ; bezier->path
 ; Bezier, DrawingPath -> DrawingPath
