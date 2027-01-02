@@ -13,6 +13,7 @@
                      sfont/space
                      sfont/geometry
                      sfont/navigator
+                     sfont/lenses
                      sfont/parametric
                      sfont/utilities
                      sfont/windows))
@@ -680,6 +681,66 @@ The last form @racket[fupdate] update a value with a procedure.
 The effect, here, is shifting a point rightward.
 }
  
+@section{Lenses}
+
+@defmodule[sfont/lenses]
+
+Lenses are another way to access and modify the data, alternative to @racketmodname[sfont/navigator].
+A lens describes where a part of an object is. It is a value, so it can have a name, 
+be passed to procedures and be joined with other lenses.
+
+@racketblock[(define x-lens
+               (lens-chain (glyph-lens 'a) 
+                           (layer-lens) 
+                           (contour-lens 2) 
+                           (point-lens 3) 
+                           point-pos-lens 
+                           vec-x-lens))
+             (lens-view x-lens f)
+             (lens-set x-lens f 200)
+             (lens-update x-lens f (lambda (x) (+ x 100)))]
+
+Every field of the structures, and of @racket[vec] and @racket[trans-mat], has a lens with the name of 
+its accessor followed by @tt{-lens}: @tt{font-kerning-lens}, @tt{glyph-advance-lens}, @tt{vec-x-lens} etc.
+
+@defstruct*[lens ((getter (-> any/c any/c)) (setter (-> any/c any/c any/c)))]{
+The getter produces the part of an object, the setter takes the object and the new part and produces a new object.}
+
+@defproc[(lens-view [l lens?] [o any/c]) any/c]{
+Produces the part of @racket[o].}
+
+@defproc[(lens-set [l lens?] [o any/c] [v any/c]) any/c]{
+Produces a new object like @racket[o] where the part is @racket[v].}
+
+@defproc[(lens-update [l lens?] [o any/c] [proc (-> any/c any/c)]) any/c]{
+Produces a new object like @racket[o] where the part is updated with @racket[proc].}
+
+@defproc[(lens-chain [l lens?] ...) lens?]{
+Joins the lenses, from the outermost to the innermost.}
+
+@defproc[(glyph-lens [name name/c]) lens?]{
+The glyph of a font, @racket[#f] if the font doesn't have it. 
+Setting a glyph that has another name renames it and gives it the unicodes of the new name.}
+
+@defproc[(layer-lens [name name/c foreground]) lens?]{
+The layer of a glyph, @racket[#f] if the glyph doesn't have it. 
+Setting a layer that has another name renames it.}
+
+@deftogether[(@defproc[(contour-lens [i natural-number/c]) lens?]
+              @defproc[(component-lens [i natural-number/c]) lens?]
+              @defproc[(anchor-lens [i natural-number/c]) lens?]
+              @defproc[(guideline-lens [i natural-number/c]) lens?])]{
+The element of a layer at the position @racket[i].}
+
+@defproc[(point-lens [i natural-number/c]) lens?]{
+The point of a contour at the position @racket[i].}
+
+@deftogether[(@defproc[(list-ref-lens [i natural-number/c]) lens?]
+              @defproc[(dict-ref-lens [key any/c]) lens?])]{
+The element of a list, or the value of a key in a dictionary. 
+For example the kerning of two glyphs is 
+@racket[(lens-chain font-kerning-lens (dict-ref-lens 'a) (dict-ref-lens 'v))].}
+
 @section{Interpolations and font math}                             
 @defmodule[sfont/math]
 
