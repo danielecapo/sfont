@@ -76,7 +76,13 @@ Fontinfo is an immutable hash table whone keys are @racket[name/c].}
 
 @defthing[lib/c flat-contract?]{
                                 
-Libs are immutable hash table whose keys are  @racket[name/c].}
+Libs are immutable hash table whose keys are  @racket[name/c].
+The values can be strings, numbers, booleans, lists, other hash tables, 
+bytes (for binary data) and @racket[plist-date].}
+
+@defstruct*[plist-date ((string string?))]{
+
+A date found in a lib, for example @racket[(plist-date "2014-01-28T19:22:04Z")].}
 
 @defthing[groups/c flat-contract?]{
                                 
@@ -109,8 +115,9 @@ Features are stored in a string.}
 
 @defthing[images/c flat-contract?]{
 
-Data and images (defined in UFO3 specifications) are normally represented by paths
-to files.}
+Data and images (defined in UFO3 specifications) are represented by the paths
+of their directories. The files are not loaded in memory: they are copied when 
+the font is written, so the original directories must still exist.}
 
 @defthing[color/c flat-contract?]{
                                   
@@ -209,13 +216,13 @@ Names of foreground and background layers.}
 
 Read the UFO file and produce a @racket[font].}
 
-@defproc[(write-ufo (f font?) (file path-string?) (#:overwrite overwrite boolean? #t) (#:format format (list/c 2 3) 2))
+@defproc[(write-ufo (f font?) (file path-string?) (#:overwrite overwrite boolean? #t) (#:format format (list/c 2 3) 3))
          void?]{
 
 Write the @racket[font] to @racket[file], if @racket[#:overwrite] is @racket[#f]
 and the file already exists, an error is raised.
 The optional keyword argument @racket[#:format] is used to save in a specific
-UFO format (default is @racket[2]).}
+UFO format (default is @racket[3]).}
 
 @subsubsection{Inspecting glyphs and layers}
 
