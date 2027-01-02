@@ -1402,10 +1402,11 @@ Produces a cubic bezier path of an open arc. @racket[cx], and @racket[cy]
 represent the center, @racket[a] and @racket[r], the angle and radius.}
 
 @defproc[(remove~ [pt (and/c closed-bezier/c cubic-bezier/c)]
-                  [rm (and/c closed-bezier/c cubic-bezier/c)] ...)
+                  [from-pt (and/c closed-bezier/c cubic-bezier/c)] ...)
          (listof (and/c closed-bezier/c cubic-bezier/c))]{
                                                           
-Remove the paths @racket[rm] from @racket[pt].}
+Remove the path @racket[pt] from the paths @racket[from-pt]:
+one path can be used to cut through multiple paths.}
                                                          
                                                          
 @defproc[(join~ [pt (and/c closed-bezier/c cubic-bezier/c)]
