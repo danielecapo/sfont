@@ -2,17 +2,13 @@
 
 (require racket/contract/base
          racket/set
+         racket/list
          "../../geometry.rkt"
+         ; the Boolean operations for beziers as lists of vec
+         (prefix-in l: (only-in "../geom/bezier.rkt"
+                                bezier-subtract
+                                bezier-union))
          "../../utilities.rkt"
-         (only-in "fontwriter.rkt" 
-                  from
-                  translate.
-                  rotate.
-                  scale.
-                  skew-x.
-                  skew-y.
-                  reflect-x.
-                  reflect-y.)
          (for-syntax racket/base
                      racket/list
                      syntax/parse))
@@ -22,9 +18,9 @@
   [rect (-> real? real? real? real? cubic-bezier/c)]
   [ellipse (-> real? real? real? real? cubic-bezier/c)]
   [arc (-> real? real? real? real? cubic-bezier/c)]
-  [remove~ (->* (and/c closed-bezier/c cubic-bezier/c) () #:rest (listof (and/c closed-bezier/c cubic-bezier/c)) 
+  [remove~ (->* ((and/c closed-bezier/c cubic-bezier/c)) () #:rest (listof (and/c closed-bezier/c cubic-bezier/c)) 
                 (listof (and/c closed-bezier/c cubic-bezier/c)))]
-  [join~ (->* (and/c closed-bezier/c cubic-bezier/c) () #:rest (listof (and/c closed-bezier/c cubic-bezier/c)) 
+  [join~ (->* ((and/c closed-bezier/c cubic-bezier/c)) () #:rest (listof (and/c closed-bezier/c cubic-bezier/c)) 
               (listof (and/c closed-bezier/c cubic-bezier/c)))])
  ~)
 
@@ -194,7 +190,7 @@
 ; Bezier  Bezier ... -> (listof Bezier)
 (define (remove~ pt . from-pt)
   (foldl (lambda (p acc)
-           (append acc (bezier-subtract p pt)))
+           (append acc (l:bezier-subtract p pt)))
          null
          from-pt))
 
@@ -212,7 +208,7 @@
         (if (null? overlaps)
             (append (list pt)
                     (apply join~ pts))
-            (let ([j (bezier-union pt (car overlaps))])
+            (let ([j (l:bezier-union pt (car overlaps))])
               (if (= (length j) 1)
                   (apply join~ (car j) (append (cdr overlaps) non-overlaps))
                   (append (list (car overlaps))
