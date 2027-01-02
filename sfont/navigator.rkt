@@ -141,7 +141,7 @@
   (lambda (gl)
     (insert-glyph f (struct-copy glyph gl
                                  [name g]
-                                 [unicodes (unicode g)]))))
+                                 [unicodes (glyph-unicodes gl)]))))
 
 (define setter
   (list
