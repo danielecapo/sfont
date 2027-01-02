@@ -133,6 +133,22 @@ If you want to update data with a function
 	 x)
 	(lambda (x) (+ x 20)))
 ```
+
+### Lenses
+
+The module `sfont/lenses` is an alternative to the navigator. A lens is a value that describes where a part of the font is; `lens-chain` joins lenses, from the outermost to the innermost.
+
+```
+(define x-lens
+  (lens-chain (glyph-lens 'a) (layer-lens) (contour-lens 0) (point-lens 2) point-pos-lens vec-x-lens))
+
+(lens-view x-lens f)
+(lens-set x-lens f 100)
+(lens-update x-lens f (lambda (x) (+ x 20)))
+```
+
+`lens-set` and `lens-update` produce a new font. Every field of the structures has a lens with the name of its accessor followed by `-lens` (`glyph-advance-lens`, `advance-width-lens`, ...).
+
 ### Interpolations
 
 The module `sfont/math` defines functions for interpolations.
