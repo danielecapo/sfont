@@ -6,7 +6,7 @@
 
 @author[(author+email "Daniele Capo" "capo.daniele@gmail.com")]
 
-@(require (for-label racket
+@(require (for-label (rename-in racket [path? racket:path?]) ; path? is the one of bezier
                      racket/contract/base
                      slideshow/pict-convert
                      sfont
@@ -1168,9 +1168,13 @@ True if the point is inside the bezier path.}
                                                                         
 Write the bezier to a @racket[dc-path%].}
 
-@defproc[(print-beziers [b cubic-bezier/c] ...) pict?]{
+@defproc[(print-beziers [b cubic-bezier/c] ...) void?]{
                                                        
-Print a graphic representation of the cubic bezier paths.}                                                       
+Print a graphic representation of the cubic bezier paths.}
+
+@defproc[(beziers->pict [b cubic-bezier/c] ...) pict?]{
+
+Produces the same graphic representation as a @racket[pict].}                                                       
 
 @subsubsection{Boolean operations}
 
@@ -1242,32 +1246,32 @@ The simplest use is equivalent to specify a cubic bezier point by point
                     (~ (0 0) (55 0) (45 100) (100 100))]
 
 A line is expressed with a double hyphen, @racket[--] (from now on the
-bezier paths will be printed with @racket[print-beziers]):
+bezier paths will be printed with @racket[beziers->pict]):
 
 @interaction[#:eval ss-eval
-                    (print-beziers
+                    (beziers->pict
                      (~ (0 0) -- (500 0) -- (500 500) -- (0 500) -- (0 0)))]
 
 To close the path, instead of repeating the firt point it is possible to use
 the @racket[cycle] command:
 
 @interaction[#:eval ss-eval
-                    (print-beziers
+                    (beziers->pict
                      (~ (0 0) -- (500 0) -- (500 500) -- (0 500) -- cycle))]
 
 Coordinates can be relative to the last point:
 @interaction[#:eval ss-eval
-                    (print-beziers
+                    (beziers->pict
                      (~ (0 0) -- (\@ 500 0) -- (\@ 0 500) -- (\@ -500 0) -- cycle))]
 
 Or using an angle and a distance
 @interaction[#:eval ss-eval
-                    (print-beziers
+                    (beziers->pict
                      (~ (0 0) -- (\@° 0 500) -- (\@° (* pi 2/3) 500) -- cycle))]
 
 Curve segments can be defined in an alternative way:
 @interaction[#:eval ss-eval
-                    (print-beziers
+                    (beziers->pict
                      (~ (0 0) (500 0 0.55) (500 500) -- (0 500) -- cycle))]
 
 where control points are obtained interpolating between @racket[(0 0)] and @racket[(500 0)]
@@ -1277,7 +1281,7 @@ Finally we can @racket[insert] another bezier inside @racket[~] (the part insert
 line segments).
 @interaction[#:eval ss-eval
                     (define b1 (~ (100 0) -- (100 600)))
-                    (print-beziers
+                    (beziers->pict
                      (~ (-100 0) (insert b1) cycle))]
 
 @subsection{Glyphs and Fonts}

@@ -2,6 +2,8 @@
 
 (require racket/contract/base
          racket/contract/region
+         racket/list
+         racket/function
          "../../geometry.rkt"
          "../../main.rkt"
          "../../utilities.rkt"
@@ -88,7 +90,7 @@
                (syntax-parse e
                [c:glyph-contours
                 (hash-set acc 'contours 
-                          #'(map bezier->contour 
+                          #'(map (compose bezier->contour cubic-bezier->path)
                                  (build-contour-list c.cnt ...)))]
                [c:glyph-components 
                 (hash-set acc 'components

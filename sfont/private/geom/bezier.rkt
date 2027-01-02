@@ -55,6 +55,7 @@
   [bezier-intersection (-> closed-bezier/c closed-bezier/c (listof closed-bezier/c))]
   [split-at-point (-> segment/c vec? (values segment/c segment/c))]
   [path->cubic-bezier (-> b:path? cubic-bezier/c)]
+  [cubic-bezier->path (-> cubic-bezier/c b:path?)]
   [bezier->path (-> cubic-bezier/c (is-a?/c dc-path%) (is-a?/c dc-path%))]
   [print-beziers (->* () () #:rest (listof cubic-bezier/c) void?)]
   [beziers->pict (->* () () #:rest (listof cubic-bezier/c) pict:pict?)]))
@@ -864,6 +865,17 @@
           [else (b:bezier-segment->list s)]))
   (apply join-beziers (map cubic-points (b:path-segments p))))
 
+; AI-WRITTEN CODE
+; CubicBezier -> Path
+; Transform a list of vec in a path of the bezier library.
+; A segment with the control points placed on its endpoints is a line
+(define (cubic-bezier->path b)
+  (define (path-segment s)
+    (match s
+      [(list p0 p0 p1 p1) (b:line-segment p0 p1)]
+      [_ (b:list->bezier-segment s)]))
+  (b:path (map path-segment (segments b)) (closed? b)))
+
 ; bezier->path
 ; Bezier, DrawingPath -> DrawingPath
 ; Draw the Cubic Bezier curve in the Drawing Path
@@ -904,7 +916,9 @@
          [path (new dc-path%)])
     (pict:dc
      (lambda (dc dx dy)
-       (begin
+       (let ([old-transform (send dc get-transformation)]
+             [old-pen (send dc get-pen)]
+             [old-brush (send dc get-brush)])
          (send dc scale f (- f))
          (send dc translate (- min-x) (- max-y))
          (send dc set-pen "Gainsboro" 10 'solid)
@@ -914,7 +928,10 @@
          (send dc set-pen "LightGray" 1 'solid)
          
          (for-each (lambda (b) (bezier->path b path)) bs)
-         (send dc draw-path path dx dy 'winding)))
+         (send dc draw-path path dx dy 'winding)
+         (send dc set-transformation old-transform)
+         (send dc set-pen old-pen)
+         (send dc set-brush old-brush)))
      scene-side scene-side)))
 
 
