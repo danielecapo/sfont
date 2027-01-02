@@ -98,8 +98,10 @@
                                      (get-layer g2 foreground)))]))
 
 ; Font Real Real -> Any
+; AI-written fix: every glyph is scaled on its own, because in the sums the matrices of
+; the components have to be scaled (scaling a font doesn't do that)
 (define (font-scale* o fx [fy fx])
-  (let ([o1 (scale o fx fy)])
+  (let ([o1 (struct-copy font o [glyphs (map-glyphs (lambda (g) (scale g fx fy)) o)])])
     (struct-copy font o1
                  [fontinfo (info-scale (font-fontinfo o1) fx fy)]
                  [kerning (kerning-scale (font-kerning o1) fx)])))

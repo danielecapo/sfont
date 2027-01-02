@@ -127,7 +127,8 @@
                                    (point v2 'offcurve #f #f #f)
                                    (point v3 'curve #f #f #f))
                              (aux r))]))])
-  (let* ([bz (contour->bezier c)]
+  (let* ([b (contour->bezier c)]
+         [bz (if b (path->cubic-bezier b) (map point-pos (contour-points c)))]
          [rpts (aux (cdr bz))])
     (struct-copy contour c
                  [points (if (contour-open? c)

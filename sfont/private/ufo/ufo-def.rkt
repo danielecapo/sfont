@@ -19,7 +19,7 @@
                   method)
          (for-syntax racket/base
                      racket/syntax)
-         "../../geometry.rkt"
+         bezier
          "../../properties.rkt"
          "../pict-parameters.rkt"
          "../pict-utils.rkt"
@@ -167,8 +167,8 @@
   [for-each-points (-> (-> point? any) contour? void?)]
   [layer->layer1 (-> layer? layer?)]
   [anchor->contour (-> anchor? contour?)]
-  [contour->bezier (-> contour? bezier/c)]
-  [bezier->contour (-> bezier/c contour?)]
+  [contour->bezier (-> contour? (or/c path? #f))]
+  [bezier->contour (-> path? contour?)]
   [component->outlines (-> component? glyph? (listof contour?))]
   [contour-open? (-> contour? boolean?)]
   [contour-clockwise? (-> contour? boolean?)]
@@ -505,9 +505,37 @@
 
 ; Font (T -> T) . T1 -> Font
 ; Produce a new Font applying the transformation
+; AI-WRITTEN CODE: the base glyphs are transformed too, so the transformation is first
+; removed from the components, otherwise they would be transformed twice.
+; If it can't be undone (for example a scale by 0) the components are decomposed
 (define (apply-font-trans f fn . args)
+  (let* ([inv (inverse-matrix (apply fn (trans-mat 1 0 0 1 0 0) args))]
+         [f1 (if inv (transform-components-first f inv) (decompose-font f))])
+    (struct-copy font f
+                 [glyphs (map-glyphs (lambda (g) (apply fn g args)) f1)])))
+
+; AI-WRITTEN CODE
+; Font TransformationMatrix -> Font
+; change the components: m is applied to the base glyph before the matrix of the component
+(define (transform-components-first f m)
+  (define (trans-component c)
+    (struct-copy component c [matrix (trans-mat* (component-matrix c) m)]))
+  (define (trans-layer l)
+    (struct-copy layer l [components (map trans-component (layer-components l))]))
   (struct-copy font f
-               [glyphs (map-glyphs (lambda (g) (apply fn g args)) f)]))
+               [glyphs (map-glyphs (lambda (g) (struct-copy glyph g [layers (map-layers trans-layer g)])) f)]))
+
+; AI-WRITTEN CODE
+; TransformationMatrix -> TransformationMatrix or False
+(define (inverse-matrix m)
+  (match m
+    [(trans-mat x xy yx y ox oy)
+     (let ([det (- (* x y) (* xy yx))])
+       (if (zero? det)
+           #f
+           (trans-mat (/ y det) (/ (- xy) det) (/ (- yx) det) (/ x det)
+                      (/ (- (* xy oy) (* y ox)) det)
+                      (/ (- (* yx ox) (* x oy)) det))))]))
 
 
 ; (listOf Glyphs) -> (hashTable Symbol Glyph)
@@ -863,7 +891,8 @@
            #f
            (apply combine-bounding-boxes 
                   (map (lambda (c) 
-                         (bezier-bounding-box (contour->bezier c)))
+                         (let ([b (contour->bezier c)])
+                           (and b (path-bounding-box b))))
                        cs))))]))
 
 ; Font [Boolean] -> BoundingBox
@@ -889,6 +918,15 @@
     [(g f) (get-sidebearings (decompose-glyph f g))]))
 
  
+; AI-WRITTEN CODE
+; Real Path -> (listOf Vec)
+; produce the intersections of the path with the line y = h
+(define (path-intersect-hor h p)
+  (let ([bb (path-bounding-box p)])
+    (bezier-intersections (list (line-segment (vec (- (bounding-box-min-x bb) 1) h)
+                                              (vec (+ (bounding-box-max-x bb) 1) h)))
+                          (path-segments p))))
+
 ; Glyph [Font] Real -> (listOf Vec) 
 ; produce a list of the intersections of outlines with the line y = h
 (define intersections-at
@@ -898,7 +936,8 @@
            (apply append 
                   (map-contours 
                    (lambda (c) 
-                     (bezier-intersect-hor h (contour->bezier c)))
+                     (let ([b (contour->bezier c)])
+                       (if b (path-intersect-hor h b) null)))
                    g))
            vec=)
           < #:key vec-x)]
@@ -920,14 +959,16 @@
 
 ; Glyph [Font] Symbol -> Number
 ; produces the area for the given glyph (negative if in the wrong direction)
+; open contours have no area; sides is not used anymore, because the area is exact
 (define glyph-signed-area 
   (case-lambda 
     [(g sides) (foldl + 0 
                 (map-contours 
                  (lambda (c) 
-                   (bezier-signed-area (contour->bezier c) 3 sides))
+                   (let ([b (contour->bezier c)])
+                     (if (and b (path-closed? b)) (path-signed-area b) 0)))
                  g))]
-    [(g f sides) (glyph-signed-area (decompose-glyph f g) f foreground sides)]))
+    [(g f sides) (glyph-signed-area (decompose-glyph f g) sides)]))
   
 
 ; Glyph [Font] (Number or False) (Number or False)  -> Glyph
@@ -1108,7 +1149,7 @@
 ; Round the coordinates of the anchor 
 (define (anchor-round a)
   (struct-copy anchor a 
-               [pos (struct-copy vec (anchor-pos a))]))
+               [pos (vec-round (anchor-pos a))]))
 
 ; Contour -> Contour
 ; Round the coordinates of the contour 
@@ -1206,7 +1247,10 @@
 (define (draw-glyph-in-dc g dc)
   (begin 
     (define path (new dc-path%))
-    (for-each-contours (lambda (c) (bezier->path (contour->bezier c) path)) g)
+    (for-each-contours (lambda (c) 
+                         (let ([b (contour->bezier c)])
+                           (when b (path->drawing-path b path))))
+                       g)
     (send dc draw-path path 0 0 'winding)))
 
 ; Glyph DrawingContext -> void
@@ -1308,20 +1352,6 @@
 (define (anchor->contour a)
   (contour #f (list (point (anchor-pos a) 'move #f (anchor-name a) #f))))
 
-; (listOf Point) -> (listOf Point) 
-; produce a list of points where the first element is always an on-curve point
-(define (ensure-first-on-curve pts)
-  (if (andmap (lambda (p) (eq? (point-type p) 'offcurve))
-              pts)
-      pts
-      (match pts
-        [(list-rest (point _ 'move _ _ _) pr) pts]
-        [(list-rest (point _ 'curve _ _ _) pr) pts]
-        [(list-rest (point _ 'line _ _ _) pr) pts]
-        [(list-rest (point _ 'qcurve _ _ _) pr) pts]
-        [(list-rest (point _ 'offcurve _ _ _) pr) 
-         (ensure-first-on-curve (append pr (list (car pts))))])))
-           
 ; Contour -> Contour
 ; produce a contour with the 'smooth' field when needed
 (define (auto-smooth c)
@@ -1356,101 +1386,37 @@
                           (cons (last r) (drop-right r 1))))])
       (struct-copy contour c [points new-pts]))))
                       
-; Contour -> Bezier
-; Transform a contour in a cubic bezier curve (i.e. all segments are made by 4 points)
-; This function should be rewritten in a less horrible style
+; AI-WRITTEN CODE
+; Contour -> Path or False
+; Transform a contour in a path of the bezier library: lines, quadratic and cubic curves keep their type.
+; A contour is read as quadratic if it has no 'curve points.
+; A contour with less than two points has no segments and produces False
 (define (contour->bezier c)
-  (letrec ((process-quadratic-implicit 
-            (lambda (pts [acc '()])
-              (match pts
-                [(list-rest (point _ 'qcurve _ _ _) pr)
-                 (process-quadratic-implicit pr (append acc (list (car pts))))]
-                [(list-rest (point v 'offcurve _ _ _)
-                            (point v1 'offcurve _ _ _)
-                            _)
-                 (process-quadratic-implicit 
-                  (cdr pts) (append acc (list (car pts)
-                                       (point (vec+ v (vec* (vec- v1 v) 0.5))
-                                              'qcurve #f #f #f))))]
-                [(list (point _ 'offcurve _ _ _)) 
-                 (append (cdr acc) (take acc 2))]
-                [(list-rest (point _ 'offcurve _ _ _)
-                            (point _ 'qcurve _ _ _)
-                            pr)
-                 (append acc pts)])))            
-           (flattener 
-            (lambda (pts acc)
-              (match pts
-                [(list-rest (or
-                             (point v 'curve _ _ _)
-                             (point v 'move _ _ _)
-                             (point v 'line _ _ _))
-                            (point v1 'line _ _ _)
-                            _)
-                 (flattener (cdr pts) (append acc (list v v v1)))]
-                ; is this the way lines are written in quadratic contours?
-                [(list-rest (point v 'qcurve _ _ _)
-                            (point v1 'qcurve _ _ _)
-                            _) 
-                 (flattener (cdr pts) (append acc (list v v v1)))]
-                
-                [(list-rest (point v 'qcurve _ _ _)
-                            (point v1 'offcurve _ _ _)
-                            (point v2 'qcurve _ _ _)
-                            _)
-                 (flattener (cddr pts) (append acc 
-                                       (list v 
-                                             (vec+ v (vec* (vec- v1 v) (/ 2 3)))
-                                             (vec+ v2 (vec* (vec- v1 v2) (/ 2 3))))))]
-                [(list-rest (point _ 'qcurve _ _ _) 
-                            (point _ 'offcurve _ _ _) 
-                            (point _ 'offcurve _ _ _)
-                            _)
-                 (flattener (process-quadratic-implicit pts) acc)]
-                [(list-rest (point _ 'offcurve _ _ _) 
-                            (point _ 'offcurve _ _ _) 
-                            (point _ 'offcurve _ _ _)
-                            _)
-                 (flattener (process-quadratic-implicit pts) acc)]
-                [(list (point v 'qcurve _ _ _))
-                 (append acc (list v))]
-                [(list-rest (point v 'offcurve _ _ _) pr)
-                 (flattener pr (append acc (list v)))]
-                [(list-rest (point v 'curve _ _ _) pr)
-                 (flattener pr (append acc (list v)))]
-                [(list-rest (point v 'move _ _ _) pr)
-                 (flattener pr (append acc (list v)))]
-                [(list-rest (point v 'line _ _ _) pr)
-                 (flattener pr (append acc (list v)))]
-                [(list) acc]))))
-    (let* ((points (ensure-first-on-curve (contour-points c)))
-           (first-point (car points)))
-      (if (eq? (point-type first-point) 'move)
-          (flattener points '())
-          (flattener (append points (list first-point)) '())))))
+  (let ([pts (contour-points c)])
+    (if (< (length pts) 2)
+        #f
+        (points->path (map (lambda (p) (path-point (point-pos p) (not (eq? (point-type p) 'offcurve)))) pts)
+                      (not (contour-open? c))
+                      #:quadratic? (not (memq 'curve (map point-type pts)))))))
 
-
-; Bezier -> Contour
-; Transform a cubic bezier curve in a contour 
+; AI-WRITTEN CODE
+; Path -> Contour
+; Transform a path of the bezier library in a contour 
 (define (bezier->contour b)
-  (letrec ((aux 
-            (lambda (prev pts acc)
-              (match (cons prev pts)
-                [(list-rest (vec x y) (vec x y) (vec x2 y2) (vec x2 y2) rest-pts)
-                   (aux (vec x2 y2) rest-pts (append acc (list (point (vec x2 y2) 'line #f #f #f))))]
-                [(list-rest (vec x y) (vec ox1 oy1) (vec ox2 oy2) (vec x2 y2) rest-pts)
-                 (aux (vec x2 y2) rest-pts (append acc
-                                                  (list (point (vec ox1 oy1) 'offcurve #f #f #f)
-                                                        (point (vec ox2 oy2) 'offcurve #f #f #f)
-                                                        (point (vec x2 y2) 'curve #f #f #f))))]
-                [(list _) acc]
-                [(list) null]))))
-    (let* ((first-pt (car b))
-           (ufo-pts (aux first-pt (cdr b) null)))
-      (auto-smooth
-       (contour #f (if (closed? b) (cons (last ufo-pts) (drop-right ufo-pts 1))
-                       (cons (point first-pt 'move #f #f #f)
-                             ufo-pts)))))))
+  (define (segment->points s)
+    (append (map (lambda (v) (point v 'offcurve #f #f #f)) 
+                 (bezier-segment-control-points s))
+            (list (point (last (bezier-segment-endpoints s))
+                         (cond [(line-segment? s) 'line]
+                               [(quadratic-segment? s) 'qcurve]
+                               [else 'curve])
+                         #f #f #f))))
+  (let ([ufo-pts (append-map segment->points (path-segments b))])
+    (auto-smooth
+     (contour #f (if (path-closed? b) 
+                     (cons (last ufo-pts) (drop-right ufo-pts 1))
+                     (cons (point (car (path-nodes b)) 'move #f #f #f)
+                           ufo-pts))))))
   
 ;
 ;;;;; WRITE THIS LATER!
@@ -1497,7 +1463,7 @@
 ; Contour -> Boolean
 ; true if the contour direction is clockwise
 (define (contour-clockwise? c)
-  (clockwise? (map point-pos c)))
+  (clockwise? (contour->bezier c)))
 
 ; Contour -> Boolean
 ; true if the contour direction is counterclockwise

@@ -5,7 +5,7 @@
          (only-in gls
                   method
                   add-method)
-         "vec.rkt"
+         bezier/vec
          "bezier.rkt")
 
 (provide
