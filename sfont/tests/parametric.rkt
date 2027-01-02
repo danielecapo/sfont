@@ -44,4 +44,8 @@
   (define (area bs) (apply + (map bezier-area bs)))
   (check-= (area (join~ a b)) 17500 0.01)
   (check-= (area (remove~ b a)) 7500 0.01)
+  ; the first path cuts through all the others
+  (define cut (remove~ (rect -10 40 1000 20) a (rect 200 0 50 100) (rect 400 200 10 10)))
+  (check-equal? (length cut) 5)
+  (check-= (area cut) (+ 8000 4000 100) 0.01)
   (check-equal? (length (join~ a (rect 300 0 10 10))) 2))
